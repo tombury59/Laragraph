@@ -38,6 +38,36 @@ let activeSearch = '';
 let tableCache = {};
 let n1Data = {};
 
+// Data Inspector options
+const DEFAULT_RECORD_LIMIT_OPTIONS = [10, 25, 50, 100, 200];
+const _lsGetInt = (key, fallback) => {
+  try {
+    const v = Number(localStorage.getItem(key));
+    return Number.isFinite(v) && v > 0 ? v : fallback;
+  } catch {
+    return fallback;
+  }
+};
+const _lsSetInt = (key, value) => {
+  try {
+    localStorage.setItem(key, String(value));
+  } catch {}
+};
+
+const INSPECTOR_LIMIT_OPTIONS =
+  Array.isArray(UI.inspector_limit_options || UI.inspectorLimitOptions) && (UI.inspector_limit_options || UI.inspectorLimitOptions).length
+    ? (UI.inspector_limit_options || UI.inspectorLimitOptions)
+        .map(n => (typeof n === 'number' ? n : Number(n)))
+        .filter(n => Number.isFinite(n) && n > 0)
+    : DEFAULT_RECORD_LIMIT_OPTIONS;
+
+let recordsLimit = _lsGetInt('laragraph.recordsLimit', _uiNum(UI.inspector_limit, 10));
+if (!INSPECTOR_LIMIT_OPTIONS.includes(recordsLimit)) {
+  recordsLimit = INSPECTOR_LIMIT_OPTIONS[0] || 10;
+}
+
+let recordsPage = 1;
+
 let is3D = false;
 
 // ─── Edge color map (configurable) ────────────────────
@@ -919,24 +949,56 @@ function renderCurrentTab() {
   const body = document.getElementById('sidebar-body');
   body.innerHTML = '<div class="spinner"><div class="spin"></div> Chargement…</div>';
   if (currentTab === 'columns') {
-    tableCache[currentNode.id]
+    tableCache[currentNode.id]?.columns
       ? renderColumns(tableCache[currentNode.id])
-      : loadTableDetails().then(() => renderColumns(tableCache[currentNode.id]));
+      : loadTableDetails(recordsLimit, 1).then(() => renderColumns(tableCache[currentNode.id]));
   } else if (currentTab === 'relations') {
     renderRelations();
   } else {
-    tableCache[currentNode.id]
-      ? renderRecords(tableCache[currentNode.id].records)
-      : loadTableDetails().then(() => renderRecords(tableCache[currentNode.id].records));
+    const key = `${recordsLimit}:${recordsPage}`;
+    const cached = tableCache[currentNode.id]?.recordsByKey?.[key];
+    cached
+      ? renderRecords(cached, tableCache[currentNode.id]?.metaByKey?.[key])
+      : loadTableDetails(recordsLimit, recordsPage).then(() => {
+          const d = tableCache[currentNode.id]?.recordsByKey?.[key];
+          const m = tableCache[currentNode.id]?.metaByKey?.[key];
+          renderRecords(d, m);
+        });
   }
 }
 
-async function loadTableDetails() {
+async function loadTableDetails(limit, page) {
   try {
-    const res = await fetch(`${API}/table/${encodeURIComponent(currentNode.id)}`);
-    tableCache[currentNode.id] = await res.json();
+    const nodeId = currentNode?.id;
+    if (!nodeId) return;
+
+    const u = new URL(`${API}/table/${encodeURIComponent(nodeId)}`, window.location.origin);
+    if (Number.isFinite(limit) && Number(limit) > 0) {
+      u.searchParams.set('limit', String(Number(limit)));
+    }
+    if (Number.isFinite(page) && Number(page) > 0) {
+      u.searchParams.set('page', String(Number(page)));
+    }
+
+    const res = await fetch(u.toString());
+    const data = await res.json();
+
+    if (!tableCache[nodeId]) tableCache[nodeId] = { columns: [], recordsByKey: {}, metaByKey: {} };
+    tableCache[nodeId].columns = data?.columns || tableCache[nodeId].columns || [];
+
+    const key = `${Number(limit) || recordsLimit}:${Number(page) || 1}`;
+    if (!tableCache[nodeId].recordsByKey) tableCache[nodeId].recordsByKey = {};
+    if (!tableCache[nodeId].metaByKey) tableCache[nodeId].metaByKey = {};
+    tableCache[nodeId].recordsByKey[key] = data?.records ?? [];
+    tableCache[nodeId].metaByKey[key] = data?.meta ?? {};
   } catch (err) {
-    tableCache[currentNode.id] = { columns: [], records: [], error: err.message };
+    const nodeId = currentNode?.id;
+    if (!nodeId) return;
+    if (!tableCache[nodeId]) tableCache[nodeId] = { columns: [], recordsByKey: {}, metaByKey: {} };
+    tableCache[nodeId].error = err.message;
+    const key = `${Number(limit) || recordsLimit}:${Number(page) || 1}`;
+    tableCache[nodeId].recordsByKey[key] = { error: err.message };
+    tableCache[nodeId].metaByKey[key] = { limit: Number(limit) || recordsLimit, page: Number(page) || 1, has_more: false };
   }
 }
 
@@ -992,32 +1054,104 @@ function renderRelations() {
   </div>`;
 }
 
-function renderRecords(records) {
+function renderRecords(records, meta) {
   const body = document.getElementById('sidebar-body');
-  if (!records?.length) {
-    body.innerHTML = '<div class="spinner" style="color:var(--text3)">Aucun enregistrement trouvé.</div>';
-    return;
-  }
-  if (records.error) {
+  if (records && !Array.isArray(records) && records.error) {
     body.innerHTML = `<div class="spinner" style="color:var(--red)">${escHtml(records.error)}</div>`;
     return;
   }
-  const cols = Object.keys(records[0]).slice(0, 8);
-  body.innerHTML = `<div class="records-wrap"><table class="records-table">
-    <thead><tr>${cols.map(c => `<th>${escHtml(c)}</th>`).join('')}</tr></thead>
-    <tbody>${records
-      .map(
-        r => `<tr>${cols
-          .map(c => {
-            const v = r[c];
-            if (v == null) return `<td class="null-val">null</td>`;
-            const s = String(v);
-            return `<td title="${escHtml(s)}">${escHtml(s.length > 20 ? s.slice(0, 20) + '…' : s)}</td>`;
-          })
-          .join('')}</tr>`
-      )
-      .join('')}</tbody>
-  </table></div>`;
+  if (!Array.isArray(records) || records.length === 0) {
+    body.innerHTML = '<div class="spinner" style="color:var(--text3)">Aucun enregistrement trouvé.</div>';
+    return;
+  }
+
+  const m = (meta && typeof meta === 'object') ? meta : {};
+  const hasMore = !!m.has_more;
+  const page = Number.isFinite(Number(m.page)) ? Number(m.page) : recordsPage;
+
+  // Union of keys across records so we don't miss columns
+  const colSet = new Set();
+  records.forEach(r => {
+    if (r && typeof r === 'object') Object.keys(r).forEach(k => colSet.add(k));
+  });
+  const cols = [...colSet];
+
+  const optionsHtml = INSPECTOR_LIMIT_OPTIONS.map(n => {
+    const sel = n === recordsLimit ? 'selected' : '';
+    return `<option value="${n}" ${sel}>${n}</option>`;
+  }).join('');
+
+  body.innerHTML = `
+    <div class="records-toolbar">
+      <div class="records-toolbar-left">
+        <span class="records-title">${records.length} lignes</span>
+        <span class="records-muted">· colonnes: ${cols.length}</span>
+      </div>
+      <div class="records-toolbar-right">
+        <button class="tb-btn" id="records-prev" ${page <= 1 ? 'disabled' : ''} title="Page précédente">←</button>
+        <span class="records-page">Page ${page}</span>
+        <button class="tb-btn" id="records-next" ${hasMore ? '' : 'disabled'} title="Page suivante">→</button>
+      </div>
+      <label class="records-limit">Lignes:
+        <select id="records-limit-select">${optionsHtml}</select>
+      </label>
+    </div>
+    <div class="records-wrap">
+      <table class="records-table">
+        <thead><tr>${cols.map(c => `<th>${escHtml(c)}</th>`).join('')}</tr></thead>
+        <tbody>${records
+          .map(
+            r => `<tr>${cols
+              .map(c => {
+                const v = r?.[c];
+                if (v == null) return `<td class="null-val">null</td>`;
+                const s = typeof v === 'string' ? v : JSON.stringify(v);
+                const cell = s.length > 40 ? s.slice(0, 40) + '…' : s;
+                return `<td title="${escHtml(s)}">${escHtml(cell)}</td>`;
+              })
+              .join('')}</tr>`
+          )
+          .join('')}</tbody>
+      </table>
+    </div>
+  `;
+
+  // Hook selector after render
+  const sel = document.getElementById('records-limit-select');
+  if (sel) {
+    sel.addEventListener('change', async e => {
+      const next = Number(e.target.value);
+      if (!Number.isFinite(next) || next <= 0) return;
+      recordsLimit = next;
+      _lsSetInt('laragraph.recordsLimit', recordsLimit);
+      recordsPage = 1;
+      const key = `${recordsLimit}:${recordsPage}`;
+      await loadTableDetails(recordsLimit, recordsPage);
+      renderRecords(tableCache[currentNode.id]?.recordsByKey?.[key], tableCache[currentNode.id]?.metaByKey?.[key]);
+    });
+  }
+
+  const prevBtn = document.getElementById('records-prev');
+  if (prevBtn) {
+    prevBtn.addEventListener('click', async () => {
+      if (recordsPage <= 1) return;
+      recordsPage = Math.max(1, recordsPage - 1);
+      const key = `${recordsLimit}:${recordsPage}`;
+      await loadTableDetails(recordsLimit, recordsPage);
+      renderRecords(tableCache[currentNode.id]?.recordsByKey?.[key], tableCache[currentNode.id]?.metaByKey?.[key]);
+    });
+  }
+
+  const nextBtn = document.getElementById('records-next');
+  if (nextBtn) {
+    nextBtn.addEventListener('click', async () => {
+      if (!hasMore) return;
+      recordsPage = Math.max(1, recordsPage + 1);
+      const key = `${recordsLimit}:${recordsPage}`;
+      await loadTableDetails(recordsLimit, recordsPage);
+      renderRecords(tableCache[currentNode.id]?.recordsByKey?.[key], tableCache[currentNode.id]?.metaByKey?.[key]);
+    });
+  }
 }
 
 function applySearch(term) {

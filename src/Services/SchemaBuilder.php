@@ -5,6 +5,7 @@ namespace LaraGraph\Services;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Throwable;
@@ -218,11 +219,21 @@ class SchemaBuilder
             $instance  = app($modelClass);
             $database  = $instance->getConnectionName();
             $modelShow = $this->modelShow($modelClass, $database);
-            if (is_array($modelShow) && isset($modelShow['attributes']) && is_array($modelShow['attributes'])) {
+            // Laravel versions differ: some expose `attributes`, others `columns`.
+            $attributes = null;
+            if (is_array($modelShow)) {
+                if (isset($modelShow['attributes']) && is_array($modelShow['attributes'])) {
+                    $attributes = $modelShow['attributes'];
+                } elseif (isset($modelShow['columns']) && is_array($modelShow['columns'])) {
+                    $attributes = $modelShow['columns'];
+                }
+            }
+
+            if (is_array($attributes)) {
                 $pkName   = $instance->getKeyName();
 
                 $columns = [];
-                foreach ($modelShow['attributes'] as $attr) {
+                foreach ($attributes as $attr) {
                     if (! is_array($attr) || ! isset($attr['name'])) {
                         continue;
                     }
@@ -243,24 +254,113 @@ class SchemaBuilder
                 }
             }
 
-            return [];
+            // Fallback: DB schema column listing (names only, types may be unknown).
+            return $this->getColumnsFromSchema($instance);
         } catch (Throwable) {
             return [];
         }
     }
 
     /**
-     * Get the latest N records for a model (Data Inspector).
+     * Fallback column extraction via Schema facade.
+     *
+     * @return array<int, array{name: string, type: string, nullable: bool, default: mixed, primary: bool}>
      */
-    public function getLatestRecords(string $modelClass, int $limit): array
+    private function getColumnsFromSchema(Model $instance): array
     {
         try {
-            $limit = min($limit, config('laragraph.inspector_limit', 10));
-            /** @var Model $model */
-            $model   = app($modelClass);
-            $records = $model::latest()->limit($limit)->get();
+            $connection = $instance->getConnectionName();
+            $table      = $instance->getTable();
+            $pkName     = $instance->getKeyName();
 
-            return $records->map(fn($r) => $r->toArray())->toArray();
+            $names = Schema::connection($connection)->getColumnListing($table);
+            if (! is_array($names) || empty($names)) {
+                return [];
+            }
+
+            return array_values(array_map(fn(string $name) => [
+                'name'     => $name,
+                'type'     => 'unknown',
+                'nullable' => false,
+                'default'  => null,
+                'primary'  => $name === $pkName,
+            ], $names));
+        } catch (Throwable) {
+            return [];
+        }
+    }
+
+    /**
+     * Get a page of records for a model (Data Inspector).
+     *
+     * Pagination is "simple": we fetch limit+1 to determine `has_more` without running COUNT(*).
+     *
+     * @return array{records: array<int, array<string, mixed>>, has_more: bool}|array{error: string}
+     */
+    public function getRecordsPage(string $modelClass, int $limit, int $page, bool $includeHidden = true): array
+    {
+        try {
+            $defaultLimit = (int) config('laragraph.inspector_limit', 10);
+            $maxLimit     = (int) config('laragraph.inspector_max_limit', $defaultLimit);
+            $maxPages     = (int) config('laragraph.inspector_max_pages', 200);
+            $maxOffset    = (int) config('laragraph.inspector_max_offset', 100000);
+
+            $limit = (int) $limit;
+            if ($limit <= 0) {
+                $limit = $defaultLimit;
+            }
+            $limit = max(1, min($limit, $maxLimit));
+
+            $page = (int) $page;
+            if ($page <= 0) {
+                $page = 1;
+            }
+            if ($maxPages > 0) {
+                $page = min($page, $maxPages);
+            }
+
+            $offset = ($page - 1) * $limit;
+            if ($maxOffset > 0) {
+                $offset = min($offset, $maxOffset);
+            }
+
+            /** @var Model $model */
+            $model = app($modelClass);
+
+            // Ordering by primary key is the safest generic default.
+            $key = $model->getKeyName();
+
+            $rows = $model->newQuery()
+                ->orderByDesc($key)
+                ->skip($offset)
+                ->limit($limit + 1)
+                ->get();
+
+            $hasMore = $rows->count() > $limit;
+            $rows    = $rows->take($limit);
+
+            $records = $rows->map(function (Model $r) use ($includeHidden) {
+                if (! $includeHidden) {
+                    return $r->toArray();
+                }
+
+                // `toArray()` respects $hidden/$visible. For an inspector, we want raw attributes.
+                $attrs = $r->getAttributes();
+
+                // Ensure JSON serializable values.
+                foreach ($attrs as $k => $v) {
+                    if (is_object($v)) {
+                        $attrs[$k] = method_exists($v, '__toString') ? (string) $v : json_encode($v);
+                    }
+                }
+
+                return $attrs;
+            })->toArray();
+
+            return [
+                'records'  => $records,
+                'has_more' => $hasMore,
+            ];
         } catch (Throwable $e) {
             return ['error' => $e->getMessage()];
         }

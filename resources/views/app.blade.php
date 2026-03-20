@@ -14,11 +14,32 @@
     $lgCssPublished = public_path('vendor/laragraph/css/laragraph.css');
     $lgJsPublished = public_path('vendor/laragraph/js/laragraph.js');
     $lgEsmPublished = public_path('vendor/laragraph/js/laragraph.esm.js');
+
+    $usePublishedAssets = (bool) config('laragraph.assets_use_published', false);
+    $cacheBust = (bool) config('laragraph.assets_cache_bust', true);
+
+    $cssHref = route('laragraph.asset', ['type' => 'css', 'file' => 'laragraph.css']);
+    if ($usePublishedAssets && file_exists($lgCssPublished)) {
+      $cssHref = asset('vendor/laragraph/css/laragraph.css');
+      if ($cacheBust) $cssHref .= '?v=' . filemtime($lgCssPublished);
+    }
+
+    $esmSrc = route('laragraph.asset', ['type' => 'js', 'file' => 'laragraph.esm.js']);
+    if ($usePublishedAssets && file_exists($lgEsmPublished)) {
+      $esmSrc = asset('vendor/laragraph/js/laragraph.esm.js');
+      if ($cacheBust) $esmSrc .= '?v=' . filemtime($lgEsmPublished);
+    }
+
+    $jsSrc = route('laragraph.asset', ['type' => 'js', 'file' => 'laragraph.js']);
+    if ($usePublishedAssets && file_exists($lgJsPublished)) {
+      $jsSrc = asset('vendor/laragraph/js/laragraph.js');
+      if ($cacheBust) $jsSrc .= '?v=' . filemtime($lgJsPublished);
+    }
   @endphp
 
   <link
     rel="stylesheet"
-    href="{{ file_exists($lgCssPublished) ? asset('vendor/laragraph/css/laragraph.css') : route('laragraph.asset', ['type' => 'css', 'file' => 'laragraph.css']) }}"
+    href="{{ $cssHref }}"
   >
 </head>
 <body>
@@ -146,11 +167,11 @@
   ></div>
   <script
     type="module"
-    src="{{ file_exists($lgEsmPublished) ? asset('vendor/laragraph/js/laragraph.esm.js') : route('laragraph.asset', ['type' => 'js', 'file' => 'laragraph.esm.js']) }}"
+    src="{{ $esmSrc }}"
   ></script>
   <script
     defer
-    src="{{ file_exists($lgJsPublished) ? asset('vendor/laragraph/js/laragraph.js') : route('laragraph.asset', ['type' => 'js', 'file' => 'laragraph.js']) }}"
+    src="{{ $jsSrc }}"
   ></script>
 </body>
 </html>

@@ -45,6 +45,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Assets (CSS/JS)
+    |--------------------------------------------------------------------------
+    | Par défaut, LaraGraph sert ses assets via la route interne /laragraph/assets
+    | (aucun vendor:publish requis, évite les assets "périmés" après update).
+    |
+    | Si tu préfères publier les assets dans public/vendor, active:
+    | - php artisan vendor:publish --tag=laragraph-assets --force
+    | - puis assets_use_published=true
+    */
+    'assets_use_published' => false,
+    'assets_cache_bust'    => true,
+
+    /*
+    |--------------------------------------------------------------------------
     | Détection N+1
     |--------------------------------------------------------------------------
     | Active le middleware d'analyse des requêtes N+1.
@@ -78,6 +92,35 @@ return [
     |--------------------------------------------------------------------------
     */
     'inspector_limit' => 10,
+
+    /*
+    |--------------------------------------------------------------------------
+    | Limite maximale (hard cap) pour le Data Inspector
+    |--------------------------------------------------------------------------
+    | Le frontend peut demander `?limit=...` sur /api/table/{modelId}.
+    | Cette valeur protège contre les tables énormes qui gèlent le navigateur.
+    */
+    'inspector_max_limit' => env('LARAGRAPH_INSPECTOR_MAX', 200),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Pagination : garde-fous
+    |--------------------------------------------------------------------------
+    | Evite les offsets trop élevés (tables énormes) qui peuvent ralentir.
+    | - max_pages: nombre maximum de pages demandables via ?page=
+    | - max_offset: offset maximum (= (page-1)*limit)
+    */
+    'inspector_max_pages'  => env('LARAGRAPH_INSPECTOR_MAX_PAGES', 200),
+    'inspector_max_offset' => env('LARAGRAPH_INSPECTOR_MAX_OFFSET', 100000),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Inclure les attributs "hidden" dans l'inspecteur
+    |--------------------------------------------------------------------------
+    | Par défaut, LaraGraph renvoie les attributs bruts du modèle (y compris
+    | ceux masqués par $hidden/$visible) afin d'afficher toutes les colonnes.
+    */
+    'inspector_include_hidden' => true,
 
     /*
     |--------------------------------------------------------------------------

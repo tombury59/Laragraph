@@ -62,13 +62,31 @@ class LaraGraphController extends Controller
             $instance = app($class);
             $table    = $instance->getTable();
             $columns  = $this->schema->getColumnsForModel($class);
-            $records  = $this->schema->getLatestRecords($class, config('laragraph.inspector_limit', 10));
+
+            $defaultLimit  = (int) config('laragraph.inspector_limit', 10);
+            $requestedLimit = (int) $request->query('limit', $defaultLimit);
+            $requestedPage  = (int) $request->query('page', 1);
+            $includeHidden = $request->boolean('include_hidden', (bool) config('laragraph.inspector_include_hidden', true));
+
+            $pageResult = $this->schema->getRecordsPage($class, $requestedLimit, $requestedPage, $includeHidden);
+            if (isset($pageResult['error'])) {
+                return response()->json(['error' => $pageResult['error']], 500);
+            }
+
+            $records  = $pageResult['records'] ?? [];
+            $hasMore  = (bool) ($pageResult['has_more'] ?? false);
 
             return response()->json([
                 'class'   => $class,
                 'table'   => $table,
                 'columns' => $columns,
                 'records' => $records,
+                'meta'    => [
+                    'limit'          => $requestedLimit,
+                    'page'           => $requestedPage,
+                    'has_more'       => $hasMore,
+                    'include_hidden' => $includeHidden,
+                ],
             ]);
         } catch (\Throwable $e) {
             return response()->json(['error' => $e->getMessage()], 500);
