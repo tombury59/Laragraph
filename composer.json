@@ -1,13 +1,13 @@
 {
-    "name": "votre-org/laragraph",
+    "name": "tomb/laragraph",
     "description": "Visualisez dynamiquement le schéma de votre base de données Laravel via les relations Eloquent.",
     "type": "library",
     "license": "MIT",
     "keywords": ["laravel", "eloquent", "schema", "graph", "visualization", "devtool"],
     "authors": [
         {
-            "name": "Votre Nom",
-            "email": "vous@example.com"
+            "name": "Tombury",
+            "email": "tombury59@hotmail.com"
         }
     ],
     "require": {
