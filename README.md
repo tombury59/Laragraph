@@ -28,7 +28,7 @@
 ## 📦 Installation
 
 ```bash
-composer require --dev votre-org/laragraph
+composer require --dev tomb/laragraph
 ```
 
 Le **Service Provider** est auto-découvert par Laravel via `composer.json`. Aucune configuration supplémentaire n'est requise.
