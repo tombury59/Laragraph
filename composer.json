@@ -1,0 +1,42 @@
+{
+    "name": "votre-org/laragraph",
+    "description": "Visualisez dynamiquement le schéma de votre base de données Laravel via les relations Eloquent.",
+    "type": "library",
+    "license": "MIT",
+    "keywords": ["laravel", "eloquent", "schema", "graph", "visualization", "devtool"],
+    "authors": [
+        {
+            "name": "Votre Nom",
+            "email": "vous@example.com"
+        }
+    ],
+    "require": {
+        "php": "^8.1",
+        "illuminate/support": "^10.0|^11.0|^12.0",
+        "illuminate/routing": "^10.0|^11.0|^12.0",
+        "illuminate/database": "^10.0|^11.0|^12.0"
+    },
+    "require-dev": {
+        "orchestra/testbench": "^8.0|^9.0",
+        "phpunit/phpunit": "^10.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "LaraGraph\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "LaraGraph\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "LaraGraph\\Providers\\LaraGraphServiceProvider"
+            ]
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}
